@@ -1,0 +1,169 @@
+// Prisma Client для типобезопасных запросов к PostgreSQL
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Глобальная роль в системе
+enum Role {
+  SUPER_ADMIN
+  MODERATOR
+  MEMBER
+}
+
+/// Статус учётной записи (модерация / бан)
+enum Status {
+  PENDING
+  APPROVED
+  REJECTED
+  BANNED
+}
+
+/// Роль участника внутри конкретной группы
+enum GroupRole {
+  MEMBER
+  MODERATOR
+}
+
+/// Тип UI/контентного раздела
+enum SectionType {
+  TEXT
+  GALLERY
+  PROFILES
+  CUSTOM
+}
+
+/// Тип медиафайла
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+/// Пользователь системы
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(MEMBER)
+  status       Status   @default(PENDING)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile          Profile?
+  news             News[]
+  groupsCreated    Group[]       @relation("GroupCreator")
+  bansIssued       Ban[]         @relation("Issuer")
+  bansReceived     Ban[]         @relation("Target")
+  groupMemberships GroupMember[]
+
+  /// Обратная связь: разделы, созданные пользователем (Section.createdBy)
+  sections Section[]
+
+  @@index([email])
+  @@index([role])
+  @@index([status])
+}
+
+model Profile {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatar       String?
+  bio          String?
+  interests    String[] @default([])
+  customFields Json?
+
+  media Media[]
+}
+
+model Group {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdBy   Int
+  creator     User     @relation("GroupCreator", fields: [createdBy], references: [id])
+  createdAt   DateTime @default(now())
+
+  members  GroupMember[]
+  sections Section[]
+  news     News[]
+}
+
+model GroupMember {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId    Int
+  group      Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  roleInGroup GroupRole @default(MEMBER)
+  joinedAt   DateTime  @default(now())
+
+  @@unique([userId, groupId])
+  @@index([groupId])
+}
+
+model News {
+  id        Int      @id @default(autoincrement())
+  title     String
+  content   String
+  authorId  Int
+  author    User     @relation(fields: [authorId], references: [id])
+  groupId   Int?
+  group     Group?   @relation(fields: [groupId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  media Media[]
+
+  @@index([groupId])
+}
+
+model Section {
+  id          Int         @id @default(autoincrement())
+  title       String
+  type        SectionType
+  orderIndex  Int         @default(0)
+  isActive    Boolean     @default(true)
+  groupId     Int?
+  group       Group?      @relation(fields: [groupId], references: [id])
+  createdBy   Int
+  creator     User        @relation(fields: [createdBy], references: [id])
+  createdAt   DateTime    @default(now())
+  contentJson Json?
+
+  @@index([groupId])
+}
+
+model Media {
+  id        Int       @id @default(autoincrement())
+  url       String
+  type      MediaType
+  newsId    Int?
+  news      News?     @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  profileId Int?
+  profile   Profile?  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+}
+
+model Ban {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation("Target", fields: [userId], references: [id])
+  bannedBy  Int
+  issuer    User      @relation("Issuer", fields: [bannedBy], references: [id])
+  reason    String
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+}
+
+/// Глобальные правила сообщества (одна запись в БД — первая по id).
+model Rule {
+  id        Int      @id @default(autoincrement())
+  content   String   @default("") @db.Text
+  updatedAt DateTime @updatedAt
+}

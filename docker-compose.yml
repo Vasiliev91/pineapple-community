@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pineapple
+      POSTGRES_PASSWORD: pineapple
+      POSTGRES_DB: pineapple
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pineapple -d pineapple"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://pineapple:pineapple@db:5432/pineapple?schema=public
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-in-production}
+      NODE_ENV: production
+      CLIENT_URL: ${CLIENT_URL:-}
+      PORT: 3000
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

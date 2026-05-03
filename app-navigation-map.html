@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pineapple Community — карта навигации</title>
+  <style>
+    :root {
+      --screen-zone: #e3f2fd;
+      --card-bg: #ffffff;
+      --modal-bg: #fff3e0;
+      --btn: #4caf50;
+      --btn-text: #ffffff;
+      --arrow: #757575;
+      --text: #1a237e;
+      --muted: #546e7a;
+      --border: #90caf9;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--text);
+      background: #fafafa;
+    }
+
+    header.doc-head {
+      text-align: center;
+      margin-bottom: 20px;
+      page-break-after: avoid;
+    }
+
+    header.doc-head h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+    }
+
+    header.doc-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* Зоны */
+    .zone {
+      margin-bottom: 28px;
+      page-break-inside: avoid;
+    }
+
+    .zone-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0 0 12px;
+      padding: 8px 12px;
+      background: var(--text);
+      color: #fff;
+      border-radius: 6px;
+    }
+
+    .zone-note {
+      font-size: 10px;
+      color: var(--muted);
+      margin: -6px 0 12px;
+    }
+
+    /* Сетка экранов */
+    .screen-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .screen-grid.dense {
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    }
+
+    .screen-outer {
+      background: var(--screen-zone);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+      page-break-inside: avoid;
+    }
+
+    .screen-inner {
+      background: var(--card-bg);
+      border-radius: 8px;
+      padding: 10px 12px;
+      flex: 1;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .screen-inner strong.screen-name {
+      display: block;
+      font-size: 12px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid #e0e0e0;
+      padding-bottom: 6px;
+    }
+
+    .screen-inner ul {
+      margin: 0;
+      padding-left: 16px;
+    }
+
+    .screen-inner li {
+      margin-bottom: 4px;
+    }
+
+    .modal-block {
+      background: var(--modal-bg);
+      border: 1px dashed #ff9800;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 10px;
+      font-size: 10px;
+    }
+
+    .modal-block strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 11px;
+    }
+
+    .btn {
+      display: inline-block;
+      background: var(--btn);
+      color: var(--btn-text);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+
+    .btn-secondary {
+      background: #66bb6a;
+    }
+
+    /* Стрелки между блоками */
+    .arrow-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--arrow);
+      font-size: 18px;
+      margin: 10px 0;
+      font-weight: 600;
+    }
+
+    .arrow-row.small {
+      font-size: 14px;
+      margin: 6px 0;
+    }
+
+    .flex-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 12px;
+      justify-content: center;
+    }
+
+    .flex-flow .screen-outer {
+      flex: 1 1 240px;
+      max-width: 320px;
+    }
+
+    .bi-arrow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--arrow);
+      font-size: 16px;
+      font-weight: 700;
+      flex-shrink: 0;
+      align-self: center;
+    }
+
+    .stack-note {
+      grid-column: 1 / -1;
+      font-size: 10px;
+      color: var(--muted);
+      text-align: center;
+      padding: 6px;
+      border: 1px dashed var(--arrow);
+      border-radius: 6px;
+      margin-top: 4px;
+    }
+
+    /* Легенда */
+    footer.legend {
+      margin-top: 32px;
+      padding: 16px;
+      border-top: 2px solid var(--border);
+      page-break-inside: avoid;
+    }
+
+    footer.legend h2 {
+      margin: 0 0 12px;
+      font-size: 14px;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 10px;
+      font-size: 10px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .swatch {
+      width: 28px;
+      height: 22px;
+      border-radius: 4px;
+      border: 1px solid #999;
+      flex-shrink: 0;
+    }
+
+    .print-hint {
+      margin-top: 14px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    @media print {
+      body {
+        padding: 0;
+        background: #fff;
+        font-size: 9px;
+      }
+
+      .zone {
+        margin-bottom: 16px;
+      }
+
+      .screen-grid {
+        gap: 10px;
+      }
+
+      @page {
+        size: A4;
+        margin: 10mm;
+      }
+
+      /* Для широкой карты: в диалоге печати выберите альбомную ориентацию или формат A3 */
+    }
+
+    @media print and (min-width: 0) {
+      header.doc-head h1 {
+        font-size: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="doc-head">
+    <h1>Pineapple Community — карта навигации</h1>
+    <p>
+      React Navigation: <code>AuthStack</code> (Login / Register) · <code>MainStack</code> (табы + push-экраны)<br />
+      Источник: <code>frontend/App.js</code> и экраны в <code>frontend/screens/</code>
+    </p>
+  </header>
+
+  <!-- ========== Гость ========== -->
+  <section class="zone">
+    <h2 class="zone-title">Неавторизованный пользователь</h2>
+    <p class="zone-note">Стек авторизации (нет JWT). После успешного входа корень переключается на MainStack.</p>
+
+    <div class="flex-flow">
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Вход (LoginScreen, маршрут «Login»)</strong>
+          <ul>
+            <li>Поле: Email</li>
+            <li>Поле: Пароль</li>
+            <li><span class="btn">Войти</span> → главный стек (табы), при ошибке Alert</li>
+            <li><span class="btn btn-secondary">Регистрация</span> → экран «Register»</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="bi-arrow">↔</div>
+
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Регистрация (RegisterScreen, «Register»)</strong>
+          <ul>
+            <li>Поле: Имя</li>
+            <li>Поле: Email</li>
+            <li>Поле: Пароль</li>
+            <li>Поле: Повтор пароля</li>
+            <li><span class="btn">Отправить заявку</span> → Alert; по OK → «Login»</li>
+            <li><span class="btn btn-secondary">Уже есть аккаунт</span> → «Login»</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow-row">↓ успешный вход JWT → авторизованная зона (MainStack)</div>
+  </section>
+
+  <!-- ========== Участник ========== -->
+  <section class="zone">
+    <h2 class="zone-title">Авторизованный пользователь (MEMBER и выше)</h2>
+    <p class="zone-note">
+      MainStack: сначала <strong>MainTabs</strong> (нижние вкладки, заголовок скрыт). Push: SectionView, NewsDetail.
+      Системная кнопка «Назад» в шапке → предыдущий экран стека. На главной табах водяной знак <code>WatermarkOverlay</code>.
+    </p>
+
+    <div class="arrow-row small">Таб-навигатор (переключение вкладок без push)</div>
+
+    <div class="screen-grid dense">
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Главная (HomeScreen, вкладка «HomeTab», заголовок «Главная»)</strong>
+          <ul>
+            <li>Состояние: список групп пользователя (если группа не выбрана)</li>
+            <li>Жест: pull-to-refresh</li>
+            <li>Строка группы (Pressable) → выбор группы (остаётся на экране, меняется лента)</li>
+            <li><span class="btn btn-secondary">Другая группа</span> → сброс выбора группы (список групп)</li>
+            <li>Пилюля раздела → <strong>SectionView</strong> (push)</li>
+            <li>Карточка новости → <strong>NewsDetail</strong> (push)</li>
+          </ul>
+          <div class="modal-block">
+            <strong>Модалка «Новая новость»</strong>
+            Только при праве <code>canModerateContent</code> у текущей группы: FAB «+» открывает модалку.
+            <ul>
+              <li>Поля: Заголовок, Текст</li>
+              <li><span class="btn btn-secondary">Прикрепить фото</span> · <span class="btn btn-secondary">Убрать фото</span></li>
+              <li><span class="btn btn-secondary">Отмена</span> закрывает · <span class="btn">Опубликовать</span> → API, закрытие</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Анкеты (ProfilesScreen, «ProfilesTab»)</strong>
+          <ul>
+            <li>Жест: pull-to-refresh</li>
+            <li>Список карточек участников (только просмотр)</li>
+            <li>При ошибке: <span class="btn">Повторить</span> → перезагрузка списка</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Правила (RulesScreen, «RulesTab»)</strong>
+          <ul>
+            <li>Жест: pull-to-refresh</li>
+            <li>Текст правил с сервера (отображение)</li>
+            <li>При ошибке: <span class="btn">Повторить</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Профиль (ProfileScreen, «ProfileTab»)</strong>
+          <ul>
+            <li>Шапка: ссылка «Сменить группу» → вкладка «Главная» (<code>HomeTab</code>)</li>
+            <li><span class="btn btn-secondary">Сменить аватар</span> → галерея, загрузка</li>
+            <li>Поле: О себе (многострочное)</li>
+            <li>Поле: Интересы (через запятую)</li>
+            <li>Доп. поля: Телефон; Опыт (лет); Дата (YYYY-MM-DD); Регион (выпадающий список)</li>
+            <li><span class="btn">Сохранить профиль</span> → API</li>
+            <li><span class="btn btn-secondary">Выйти</span> → сессия сброшена → стек Login</li>
+          </ul>
+          <div class="modal-block">
+            <strong>Модалка выбора региона (select)</strong>
+            Варианты списка · строка «Сбросить» · <span class="btn btn-secondary">Закрыть</span>
+          </div>
+          <p style="margin:8px 0 0;font-size:10px;color:var(--muted);">
+            Кнопки админок см. зоны MODERATOR / SUPER_ADMIN.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <p class="stack-note">
+      Push из табов (родительский MainStack): «Главная» → <span style="color:var(--arrow);font-weight:700">↓</span>
+    </p>
+
+    <div class="screen-grid">
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Раздел (SectionViewScreen, «SectionView»)</strong>
+          <ul>
+            <li>Контент по типу раздела: TEXT / GALLERY / PROFILES / CUSTOM</li>
+            <li>Назад → предыдущий экран (обычно Главная)</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="screen-outer">
+        <div class="screen-inner">
+          <strong class="screen-name">Новость (NewsDetailScreen, «NewsDetail»)</strong>
+          <ul>
+            <li>Просмотр: заголовок, дата, автор, текст, изображения, ссылки на видео</li>
+            <li>При ошибке: <span class="btn">Повторить</span> → тот же экран</li>
+            <li>При праве редактирования: <span class="btn btn-secondary">Редактировать</span> → режим формы на месте</li>
+            <li>В режиме редактирования: поля Заголовок, Текст; <span class="btn btn-secondary">Отмена</span> · <span class="btn">Сохранить</span></li>
+            <li><span class="btn btn-secondary">Удалить</span> → подтверждение → назад из стека</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== Модератор ========== -->
+  <section class="zone">
+    <h2 class="zone-title">Админ-панель (MODERATOR и SUPER_ADMIN)</h2>
+    <p class="zone-note">
+      Экран стека <strong>«AdminPanel»</strong>. Переход с профиля: <span class="btn">Админ-панель</span> → push.
+      Назад → вкладка «Профиль».
+    </p>
+
+    <div class="screen-outer" style="max-width:100%;">
+      <div class="screen-inner">
+        <strong class="screen-name">Админ-панель (AdminPanelScreen)</strong>
+        <p style="margin:0 0 8px;font-size:10px;color:var(--muted);">Вкладки (переключение без смены маршрута): Заявки · Мои группы · Разделы</p>
+
+        <div class="modal-block" style="margin-top:0;">
+          <strong>Вкладка «Заявки»</strong>
+          <ul>
+            <li>Список пользователей со статусом заявки</li>
+            <li><span class="btn">Одобрить</span> · <span class="btn btn-secondary">Отклонить</span> → API (остаёмся во вкладке)</li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Вкладка «Мои группы»</strong>
+          <ul>
+            <li><span class="btn">Создать группу</span> → модалка ниже</li>
+            <li>Карточка группы: нажатие на название → модалка участников</li>
+            <li><span class="btn btn-secondary">Редактировать</span> → модалка редактирования</li>
+            <li><span class="btn btn-secondary">Удалить</span> → подтверждение Alert</li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Вкладка «Разделы»</strong>
+          <ul>
+            <li>Выбор группы (chip) из доступных по правам</li>
+            <li>Поле: заголовок нового раздела · тип TEXT / GALLERY / PROFILES / CUSTOM (чипы)</li>
+            <li><span class="btn">Добавить раздел</span></li>
+            <li>Для каждого раздела: <span class="btn btn-secondary">Вверх</span> <span class="btn btn-secondary">Вниз</span> (порядок)</li>
+            <li><span class="btn btn-secondary">Редактировать</span> → модалка контента раздела</li>
+            <li><span class="btn btn-secondary">Удалить</span> → подтверждение</li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка участников группы</strong>
+          <ul>
+            <li><span class="btn">Добавить участника</span> → вложенная модалка поиска</li>
+            <li>Для участника: <span class="btn btn-secondary">Назначить модератором</span> / «Убрать модератора»</li>
+            <li><span class="btn btn-secondary">Исключить из группы</span> → подтверждение</li>
+            <li><span class="btn btn-secondary">Закрыть</span></li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка «Добавить участника»</strong>
+          Поле поиска Email/имя · список кандидатов (нажатие → добавление) · <span class="btn btn-secondary">Назад</span>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка «Новая группа»</strong>
+          Поля: Название, Описание · <span class="btn btn-secondary">Отмена</span> · <span class="btn">Создать</span>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка «Редактировать группу»</strong>
+          Поля название и описание · <span class="btn btn-secondary">Отмена</span> · <span class="btn">Сохранить</span>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка редактирования раздела</strong>
+          Зависит от типа: название; для TEXT — текст; для GALLERY — URL изображений построчно;
+          для PROFILES — переключатели email / «О себе» / интересы; для CUSTOM — JSON.
+          <span class="btn btn-secondary">Отмена</span> · <span class="btn">Сохранить</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow-row small">Профиль (MODERATOR+) · <span class="btn">Админ-панель</span> → этот экран</div>
+  </section>
+
+  <!-- ========== SuperAdmin ========== -->
+  <section class="zone">
+    <h2 class="zone-title">SuperAdmin панель (только SUPER_ADMIN)</h2>
+    <p class="zone-note">
+      Экран стека <strong>«SuperAdminPanel»</strong>. Доступ с профиля: <span class="btn">SuperAdmin панель</span>.
+      Если роль не SUPER_ADMIN — сообщение «Доступ только для SUPER_ADMIN».
+    </p>
+
+    <div class="screen-outer" style="max-width:100%;">
+      <div class="screen-inner">
+        <strong class="screen-name">SuperAdmin (SuperAdminPanel.js)</strong>
+        <p style="margin:0 0 8px;font-size:10px;color:var(--muted);">Вкладки: Все пользователи · Забаненные · Группы · Правила</p>
+
+        <div class="modal-block" style="margin-top:0;">
+          <strong>Вкладка «Все пользователи»</strong>
+          <ul>
+            <li>Поле поиска · <span class="btn">Найти</span></li>
+            <li><span class="btn btn-secondary">Создать пользователя</span> → модалка</li>
+            <li>В карточке: <span class="btn btn-secondary">Роль</span> → модалка выбора MEMBER/MODERATOR/SUPER_ADMIN (другого супера — нельзя)</li>
+            <li><span class="btn btn-secondary">Бан</span> → модалка бана</li>
+            <li><span class="btn btn-secondary">Удалить</span> → подтверждение (себя нельзя)</li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Вкладка «Забаненные»</strong>
+          <ul>
+            <li><span class="btn">Разбанить</span> → API</li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Вкладка «Группы»</strong>
+          <ul>
+            <li><span class="btn">Создать группу</span> → модалка (название, описание)</li>
+            <li><span class="btn btn-secondary">Редактировать</span> · <span class="btn btn-secondary">Удалить</span></li>
+          </ul>
+        </div>
+
+        <div class="modal-block">
+          <strong>Вкладка «Правила»</strong>
+          Многострочное поле текста правил · <span class="btn">Сохранить правила</span> → API (отображаются на экране «Правила» у всех)
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка «Создать пользователя»</strong>
+          Поля: Имя, Email, Пароль · выбор Роли · выбор Статуса (APPROVED/PENDING) · <span class="btn btn-secondary">Отмена</span> · <span class="btn">Создать</span>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка «Смена роли»</strong>
+          Чипы ролей (нажатие применяет) · <span class="btn btn-secondary">Отмена</span>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалка «Забанить»</strong>
+          Поле причины · срок: Навсегда / 1 день / 7 / 30 / своя дата (+ поле даты) · <span class="btn btn-secondary">Отмена</span> · <span class="btn">Забанить</span>
+        </div>
+
+        <div class="modal-block">
+          <strong>Модалки групп</strong>
+          Как в админ-панели: новая группа и редактирование (название, описание).
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow-row small">Профиль (SUPER_ADMIN) · <span class="btn">SuperAdmin панель</span> → этот экран</div>
+  </section>
+
+  <footer class="legend">
+    <h2>Легенда</h2>
+    <div class="legend-grid">
+      <div class="legend-item">
+        <div class="swatch" style="background:var(--screen-zone);"></div>
+        <span>Фон зоны экрана в схеме (#e3f2fd)</span>
+      </div>
+      <div class="legend-item">
+        <div class="swatch" style="background:var(--card-bg);border-color:#ccc;"></div>
+        <span>Карточка содержимого экрана (белая)</span>
+      </div>
+      <div class="legend-item">
+        <div class="swatch" style="background:var(--modal-bg);"></div>
+        <span>Модальные окна и крупные подблоки (#fff3e0)</span>
+      </div>
+      <div class="legend-item">
+        <div class="swatch" style="background:var(--btn);"></div>
+        <span>Кнопки действий (#4caf50); вторичные показаны темнее оттенком зелёного в блоках</span>
+      </div>
+      <div class="legend-item">
+        <div class="swatch" style="background:#eceff1;"></div>
+        <span>Стрелки и связи: → переход по навигации; ↓ поток между зонами; ↔ двусторонний стек</span>
+      </div>
+    </div>
+    <p class="print-hint">
+      Печать: в браузере «Печать…». Для A4 при необходимости включите альбомную ориентацию или уменьшите масштаб (~85–95%).
+      Для A3 — масштаб 100% или книжная ориентация с большим полем. Элементы с <code>page-break-inside: avoid</code> стараются не резаться между страницами.
+    </p>
+  </footer>
+
+</body>
+</html>
