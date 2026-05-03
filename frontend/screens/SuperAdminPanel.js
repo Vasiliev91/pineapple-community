@@ -28,9 +28,12 @@ import {
   apiPutRules,
   apiSuperAdminBan,
   apiSuperAdminBanned,
+  apiSuperAdminCreateModerator,
   apiSuperAdminCreateUser,
+  apiSuperAdminDeleteModerator,
   apiSuperAdminDeleteUser,
   apiSuperAdminGetUser,
+  apiSuperAdminModerators,
   apiSuperAdminPatchRole,
   apiSuperAdminUnban,
   apiSuperAdminUsers,
@@ -77,11 +80,12 @@ function computeExpiresIsoFromDuration(key, customDateStr) {
   return undefined;
 }
 
-const ROLES = ['MEMBER', 'MODERATOR', 'SUPER_ADMIN'];
-const CREATE_USER_STATUSES = ['APPROVED', 'PENDING'];
+const CREATE_USER_ROLES = ['MEMBER', 'SUPER_ADMIN'];
+const PATCH_ROLE_ROLES = ['MEMBER', 'MODERATOR', 'SUPER_ADMIN'];
 
 const TABS = [
   { key: 'users', label: 'Все пользователи' },
+  { key: 'moderators', label: 'Модераторы' },
   { key: 'banned', label: 'Забаненные' },
   { key: 'groups', label: 'Группы' },
   { key: 'rules', label: 'Правила' },
@@ -126,6 +130,25 @@ export default function SuperAdminPanel() {
   const [rulesUpdatedAt, setRulesUpdatedAt] = useState(null);
   const [rulesLoading, setRulesLoading] = useState(false);
   const [rulesSaving, setRulesSaving] = useState(false);
+
+  const [moderators, setModerators] = useState([]);
+  const [moderatorsLoading, setModeratorsLoading] = useState(false);
+  const [createModOpen, setCreateModOpen] = useState(false);
+  const [newModEmail, setNewModEmail] = useState('');
+  const [newModName, setNewModName] = useState('');
+  const [newModPassword, setNewModPassword] = useState('');
+
+  const loadModerators = useCallback(async () => {
+    setModeratorsLoading(true);
+    try {
+      const data = await apiSuperAdminModerators(token);
+      setModerators(Array.isArray(data) ? data : []);
+    } catch (e) {
+      Alert.alert('Ошибка', e.message || String(e));
+    } finally {
+      setModeratorsLoading(false);
+    }
+  }, [token]);
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);
@@ -181,10 +204,11 @@ export default function SuperAdminPanel() {
   const refreshCurrentTab = useCallback(() => {
     if (user?.role !== 'SUPER_ADMIN') return;
     if (tab === 'users') loadUsers();
+    else if (tab === 'moderators') loadModerators();
     else if (tab === 'banned') loadBanned();
     else if (tab === 'rules') loadRules();
     else loadGroups();
-  }, [user?.role, tab, loadUsers, loadBanned, loadGroups, loadRules]);
+  }, [user?.role, tab, loadUsers, loadModerators, loadBanned, loadGroups, loadRules]);
 
   useFocusEffect(
     useCallback(() => {
@@ -324,6 +348,32 @@ export default function SuperAdminPanel() {
     }
   }
 
+  function closeCreateModModal() {
+    setCreateModOpen(false);
+    setNewModEmail('');
+    setNewModName('');
+    setNewModPassword('');
+  }
+
+  async function onCreateModerator() {
+    if (!newModEmail.trim() || !newModName.trim() || !newModPassword) {
+      Alert.alert('Заполните email, имя и пароль');
+      return;
+    }
+    try {
+      await apiSuperAdminCreateModerator(token, {
+        email: newModEmail.trim(),
+        name: newModName.trim(),
+        password: newModPassword,
+      });
+      closeCreateModModal();
+      await loadModerators();
+      await loadUsers();
+    } catch (e) {
+      Alert.alert('Ошибка', e.message || String(e));
+    }
+  }
+
   async function onCreateGroup() {
     if (!newGroupName.trim()) return;
     try {
@@ -441,6 +491,58 @@ export default function SuperAdminPanel() {
                   </Card>
                 );
               }}
+            />
+          )}
+        </View>
+      ) : null}
+
+      {tab === 'moderators' ? (
+        <View style={styles.flex}>
+          <View style={styles.searchRow}>
+            <Button title="Обновить список" variant="secondary" onPress={loadModerators} />
+            <Button title="Создать модератора" onPress={() => setCreateModOpen(true)} />
+          </View>
+          {moderatorsLoading ? (
+            <ActivityIndicator style={styles.centered} />
+          ) : (
+            <FlatList
+              data={moderators}
+              keyExtractor={(item) => String(item.id)}
+              contentContainerStyle={styles.list}
+              ListEmptyComponent={<Text style={styles.muted}>Нет модераторов</Text>}
+              renderItem={({ item }) => (
+                <Card>
+                  <Text style={styles.rowTitle}>{item.name}</Text>
+                  <Text style={styles.rowMeta}>{item.email}</Text>
+                  <Text style={styles.rowMetaSmall}>
+                    {item.status} · создан {new Date(item.createdAt).toLocaleDateString('ru-RU')}
+                  </Text>
+                  <View style={styles.rowBtns}>
+                    <Button
+                      title="Удалить"
+                      variant="secondary"
+                      onPress={() => {
+                        Alert.alert('Удалить модератора?', `${item.name} (${item.email})`, [
+                          { text: 'Отмена', style: 'cancel' },
+                          {
+                            text: 'Удалить',
+                            style: 'destructive',
+                            onPress: async () => {
+                              try {
+                                await apiSuperAdminDeleteModerator(token, item.id);
+                                await loadModerators();
+                                await loadUsers();
+                              } catch (e) {
+                                Alert.alert('Ошибка', e.message || String(e));
+                              }
+                            },
+                          },
+                        ]);
+                      }}
+                    />
+                  </View>
+                </Card>
+              )}
             />
           )}
         </View>
@@ -591,7 +693,7 @@ export default function SuperAdminPanel() {
               />
               <Text style={styles.fieldLabel}>Роль</Text>
               <View style={styles.roleChips}>
-                {ROLES.map((r) => (
+                {CREATE_USER_ROLES.map((r) => (
                   <Pressable
                     key={r}
                     style={[styles.roleChip, createUserRole === r && styles.roleChipActive]}
@@ -622,13 +724,51 @@ export default function SuperAdminPanel() {
         </View>
       </Modal>
 
+      <Modal visible={createModOpen} transparent animationType="fade">
+        <View style={styles.modalBg}>
+          <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Новый модератор</Text>
+              <Text style={styles.rowMetaSmall}>
+                Модератор сразу получает статус APPROVED и может входить в систему. GOD через этот экран не создаётся.
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Имя"
+                value={newModName}
+                onChangeText={setNewModName}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Email"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={newModEmail}
+                onChangeText={setNewModEmail}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Пароль"
+                secureTextEntry
+                value={newModPassword}
+                onChangeText={setNewModPassword}
+              />
+              <View style={styles.rowBtns}>
+                <Button title="Отмена" variant="secondary" onPress={closeCreateModModal} />
+                <Button title="Создать" onPress={onCreateModerator} />
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
+
       <Modal visible={!!roleTarget} transparent animationType="fade">
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Смена роли</Text>
             <Text style={styles.rowMeta}>{roleTarget?.name}</Text>
             <View style={styles.roleChips}>
-              {ROLES.map((r) => (
+              {PATCH_ROLE_ROLES.map((r) => (
                 <Pressable key={r} style={styles.roleChip} onPress={() => applyRole(r)}>
                   <Text style={styles.roleChipText}>{r}</Text>
                 </Pressable>

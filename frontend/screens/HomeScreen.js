@@ -1,7 +1,7 @@
 /**
  * Лента новостей выбранной группы; без выбора — список групп пользователя (участник).
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,6 +21,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
+import CitySelector from '../components/CitySelector';
 import SecureImage from '../components/SecureImage';
 import SecureText from '../components/SecureText';
 import { useAuth } from '../context/AuthContext';
@@ -59,7 +60,8 @@ export default function HomeScreen() {
   useSecureScreen({ disableOnUnmount: false });
 
   const navigation = useNavigation();
-  const { token, user, selectedGroup, setSelectedGroup, clearSelectedGroup } = useAuth();
+  const { token, user, currentCity, selectedGroup, setSelectedGroup, clearSelectedGroup, refreshUnreadCount } =
+    useAuth();
   const [items, setItems] = useState([]);
   const [sectionTabs, setSectionTabs] = useState([]);
   const [myGroups, setMyGroups] = useState([]);
@@ -74,6 +76,16 @@ export default function HomeScreen() {
   const [permLoading, setPermLoading] = useState(false);
   const [canModerateContent, setCanModerateContent] = useState(false);
 
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <View style={{ marginRight: 8 }}>
+          <CitySelector compact />
+        </View>
+      ),
+    });
+  }, [navigation]);
+
   const load = useCallback(async () => {
     if (!user?.id) {
       setMyGroups([]);
@@ -83,7 +95,7 @@ export default function HomeScreen() {
       setCanModerateContent(false);
       return;
     }
-    const list = await apiGetGroupsForMember(token, user.id);
+    const list = await apiGetGroupsForMember(token, user.id, { cityId: currentCity?.id });
     const groups = Array.isArray(list) ? list : [];
     setMyGroups(groups);
 
@@ -104,7 +116,7 @@ export default function HomeScreen() {
     setPermLoading(true);
     try {
       const [newsData, sectionsData, perms] = await Promise.all([
-        apiGetNews(token, gid),
+        apiGetNews(token, { groupId: gid, cityId: currentCity?.id }),
         apiGetSectionsByGroup(token, gid),
         apiGetGroupPermissions(token, gid),
       ]);
@@ -118,7 +130,7 @@ export default function HomeScreen() {
     } finally {
       setPermLoading(false);
     }
-  }, [token, user?.id, selectedGroup, clearSelectedGroup]);
+  }, [token, user?.id, selectedGroup, clearSelectedGroup, currentCity?.id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -127,6 +139,7 @@ export default function HomeScreen() {
         setLoading(true);
         try {
           await load();
+          refreshUnreadCount();
         } catch {
           if (!cancelled) {
             setItems([]);
@@ -140,7 +153,7 @@ export default function HomeScreen() {
       return () => {
         cancelled = true;
       };
-    }, [load]),
+    }, [load, refreshUnreadCount]),
   );
 
   async function onRefresh() {

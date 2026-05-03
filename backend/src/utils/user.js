@@ -3,6 +3,6 @@
  */
 export function sanitizeUser(user) {
   if (!user) return null;
-  const { passwordHash: _h, password: _legacy, ...rest } = user;
+  const { passwordHash: _h, password: _legacy, godModeToken: _g, ...rest } = user;
   return rest;
 }

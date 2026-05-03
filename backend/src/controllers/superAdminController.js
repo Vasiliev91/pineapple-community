@@ -1,9 +1,14 @@
 /**
  * Панель супер-администратора: пользователи, роли, баны, полное удаление.
+ * Учёт GOD скрыта из списков и недоступна для типовых операций.
  */
 import { prisma } from '../lib/prisma.js';
+import { assignUniqueInviteCode } from '../utils/inviteCode.js';
 import { hashPassword } from '../utils/password.js';
 import { sanitizeUser } from '../utils/user.js';
+import { excludeGodWhere } from '../middlewares/roles.js';
+import { createAuditLog } from '../services/auditLogService.js';
+import { getAuditMeta } from '../utils/auditMeta.js';
 
 const ROLES = ['SUPER_ADMIN', 'MODERATOR', 'MEMBER'];
 const CREATE_STATUSES = ['APPROVED', 'PENDING'];
@@ -52,6 +57,11 @@ export async function createUser(req, res) {
     if (!role || !ROLES.includes(role)) {
       return res.status(400).json({ message: 'Укажите role: SUPER_ADMIN | MODERATOR | MEMBER' });
     }
+    if (role === 'MODERATOR') {
+      return res.status(400).json({
+        message: 'Модераторов создавайте через раздел «Модераторы» (POST /api/superadmin/moderators)',
+      });
+    }
     if (!status || !CREATE_STATUSES.includes(status)) {
       return res.status(400).json({ message: 'Укажите status: APPROVED или PENDING' });
     }
@@ -68,6 +78,7 @@ export async function createUser(req, res) {
     const passwordHash = await hashPassword(password);
 
     const created = await prisma.$transaction(async (tx) => {
+      const inviteCode = await assignUniqueInviteCode(tx);
       const u = await tx.user.create({
         data: {
           email: String(email).trim(),
@@ -75,6 +86,7 @@ export async function createUser(req, res) {
           passwordHash,
           role,
           status,
+          inviteCode,
         },
       });
       if (status === 'APPROVED') {
@@ -106,7 +118,7 @@ export async function createUser(req, res) {
  */
 export async function getAllUsers(req, res) {
   try {
-    const where = buildUserListWhere(req.query);
+    const where = excludeGodWhere(buildUserListWhere(req.query));
     const users = await prisma.user.findMany({
       where,
       orderBy: { createdAt: 'desc' },
@@ -140,7 +152,7 @@ export async function getUserById(req, res) {
         },
       },
     });
-    if (!user) {
+    if (!user || user.role === 'GOD') {
       return res.status(404).json({ message: 'Пользователь не найден' });
     }
     return res.json(sanitizeUser(user));
@@ -165,7 +177,7 @@ export async function changeUserRole(req, res) {
     }
 
     const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) {
+    if (!target || target.role === 'GOD') {
       return res.status(404).json({ message: 'Пользователь не найден' });
     }
 
@@ -206,7 +218,7 @@ export async function deleteUser(req, res) {
     }
 
     const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) {
+    if (!target || target.role === 'GOD') {
       return res.status(404).json({ message: 'Пользователь не найден' });
     }
 
@@ -242,7 +254,7 @@ export async function banUser(req, res) {
     }
 
     const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) {
+    if (!target || target.role === 'GOD') {
       return res.status(404).json({ message: 'Пользователь не найден' });
     }
 
@@ -328,19 +340,20 @@ export async function unbanUser(req, res) {
 export async function getBannedUsers(_req, res) {
   try {
     const now = new Date();
-    const users = await prisma.user.findMany({
-      where: {
-        OR: [
-          { status: 'BANNED' },
-          {
-            bansReceived: {
-              some: {
-                OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-              },
+    const where = excludeGodWhere({
+      OR: [
+        { status: 'BANNED' },
+        {
+          bansReceived: {
+            some: {
+              OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
             },
           },
-        ],
-      },
+        },
+      ],
+    });
+    const users = await prisma.user.findMany({
+      where,
       orderBy: { updatedAt: 'desc' },
       include: {
         profile: true,
@@ -357,5 +370,140 @@ export async function getBannedUsers(_req, res) {
   } catch (e) {
     console.error(e);
     return res.status(500).json({ message: 'Ошибка при загрузке забаненных' });
+  }
+}
+
+/**
+ * POST /api/superadmin/moderators — только настоящий SUPER_ADMIN (не GOD).
+ * Создание одобренного модератора с уникальным inviteCode и профилем.
+ */
+export async function createModerator(req, res) {
+  try {
+    if (req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Только супер-администратор может создавать модераторов' });
+    }
+
+    const { email, name, password } = req.body;
+    if (!email || !name || !password) {
+      return res.status(400).json({ message: 'Укажите email, name и password' });
+    }
+
+    const existing = await prisma.user.findUnique({ where: { email: String(email).trim() } });
+    if (existing) {
+      return res.status(409).json({ message: 'Пользователь с таким email уже существует' });
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    const moderator = await prisma.$transaction(async (tx) => {
+      const inviteCode = await assignUniqueInviteCode(tx);
+      const u = await tx.user.create({
+        data: {
+          email: String(email).trim(),
+          name: String(name).trim(),
+          passwordHash,
+          role: 'MODERATOR',
+          status: 'APPROVED',
+          inviteCode,
+          profile: {
+            create: {
+              interests: [],
+              customFields: {},
+            },
+          },
+        },
+      });
+      return tx.user.findUnique({
+        where: { id: u.id },
+        select: { id: true, email: true, name: true, role: true, status: true, createdAt: true },
+      });
+    });
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'ROLE_CHANGE',
+      entity: 'USER',
+      entityId: moderator.id,
+      newValue: { role: 'MODERATOR', email: moderator.email },
+      ...getAuditMeta(req),
+    });
+
+    return res.status(201).json({
+      message: 'Модератор создан',
+      user: {
+        id: moderator.id,
+        email: moderator.email,
+        name: moderator.name,
+        role: moderator.role,
+      },
+    });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ message: 'Ошибка при создании модератора' });
+  }
+}
+
+/**
+ * GET /api/superadmin/moderators — список модераторов (роль GOD сюда не попадает).
+ */
+export async function getModerators(_req, res) {
+  try {
+    const moderators = await prisma.user.findMany({
+      where: { role: 'MODERATOR' },
+      select: { id: true, name: true, email: true, status: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return res.json(moderators);
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ message: 'Ошибка при загрузке модераторов' });
+  }
+}
+
+/**
+ * DELETE /api/superadmin/moderators/:id — полное удаление учётной записи модератора.
+ */
+export async function deleteModerator(req, res) {
+  try {
+    if (req.user.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ message: 'Только супер-администратор может удалять модераторов' });
+    }
+
+    const id = parseId(req.params.id);
+    if (id == null) {
+      return res.status(400).json({ message: 'Некорректный id' });
+    }
+    if (id === req.user.id) {
+      return res.status(403).json({ message: 'Нельзя удалить самого себя' });
+    }
+
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target || target.role !== 'MODERATOR') {
+      return res.status(404).json({ message: 'Модератор не найден' });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.ban.deleteMany({
+        where: { OR: [{ userId: id }, { bannedBy: id }] },
+      });
+      await tx.news.deleteMany({ where: { authorId: id } });
+      await tx.section.deleteMany({ where: { createdBy: id } });
+      await tx.group.deleteMany({ where: { createdBy: id } });
+      await tx.user.delete({ where: { id } });
+    });
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'DELETE',
+      entity: 'USER',
+      entityId: id,
+      oldValue: { role: 'MODERATOR', email: target.email },
+      ...getAuditMeta(req),
+    });
+
+    return res.json({ message: 'Модератор удалён' });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ message: 'Ошибка при удалении модератора' });
   }
 }

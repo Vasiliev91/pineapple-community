@@ -8,6 +8,10 @@
  */
 export default ({ config }) => {
   const isProduction = process.env.EXPO_PUBLIC_ENV === 'production';
+  /** Разрешить HTTP к API при production (только для тестов; с HTTPS отключите). */
+  const allowCleartext =
+    process.env.EXPO_PUBLIC_ALLOW_CLEARTEXT === 'true' ||
+    process.env.EXPO_PUBLIC_ALLOW_CLEARTEXT === '1';
 
   return {
     ...config,
@@ -64,8 +68,11 @@ export default ({ config }) => {
         'expo-build-properties',
         {
           android: {
-            /** В продакшене только HTTPS; в разработке — HTTP к локальному API. */
-            usesCleartextTraffic: !isProduction,
+            /**
+             * По умолчанию в production только HTTPS.
+             * EXPO_PUBLIC_ALLOW_CLEARTEXT=true — для APK против HTTP (например IP Cloud.ru без TLS).
+             */
+            usesCleartextTraffic: !isProduction || allowCleartext,
           },
           ios: {
             // expo-build-properties для SDK 51 требует минимум 13.4

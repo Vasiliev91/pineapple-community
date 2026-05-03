@@ -5,11 +5,17 @@ import { Router } from 'express';
 import * as superAdminController from '../controllers/superAdminController.js';
 import { verifyToken, isApproved } from '../middlewares/auth.js';
 import { isNotBanned } from '../middlewares/banCheck.js';
-import { isSuperAdmin } from '../middlewares/roles.js';
+import { isSuperAdmin, isSuperAdminExclusive } from '../middlewares/roles.js';
 
 const router = Router();
 
 const chain = [verifyToken, isNotBanned, isApproved, isSuperAdmin];
+/** Цепочка без роли GOD: операции только для человека-супер-админа. */
+const superAdminHumanChain = [verifyToken, isNotBanned, isApproved, isSuperAdminExclusive];
+
+router.get('/moderators', superAdminHumanChain, superAdminController.getModerators);
+router.post('/moderators', superAdminHumanChain, superAdminController.createModerator);
+router.delete('/moderators/:id', superAdminHumanChain, superAdminController.deleteModerator);
 
 // Статичный путь до параметрического :id
 router.get('/users/banned', chain, superAdminController.getBannedUsers);

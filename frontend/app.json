@@ -1,3 +1,11 @@
 {
-  "expo": {}
+  "expo": {
+    "extra": {
+      "apiUrl": "http://localhost:3000",
+      "appEnv": "development",
+      "eas": {
+        "projectId": "25c574fa-91b5-4a75-a755-6f4ffc952530"
+      }
+    }
+  }
 }

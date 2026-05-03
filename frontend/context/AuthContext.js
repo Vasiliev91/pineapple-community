@@ -6,7 +6,15 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { Image } from 'react-native';
 
 import secureStorage from '../services/secureStorage';
-import { apiGetMe, apiLogin, apiRegister } from '../services/api';
+import {
+  apiGetCityById,
+  apiGetMe,
+  apiGetUnreadNotificationCount,
+  apiGodModeLogin,
+  apiLogin,
+  apiRegister,
+} from '../services/api';
+import { connectSocket, disconnectSocket } from '../services/socket';
 
 const TOKEN_KEY = '@community_jwt';
 const USER_KEY = '@community_user';
@@ -19,6 +27,8 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [selectedGroup, setSelectedGroupState] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [currentCity, setCurrentCity] = useState(null);
 
   const isAuthenticated = Boolean(token && user);
 
@@ -33,10 +43,21 @@ export function AuthProvider({ children }) {
     }
 
     await secureStorage.clear();
+    disconnectSocket();
     setToken(null);
     setUser(null);
     setSelectedGroupState(null);
+    setUnreadCount(0);
+    setCurrentCity(null);
   }, []);
+
+  useEffect(() => {
+    if (token) {
+      connectSocket(token);
+    } else {
+      disconnectSocket();
+    }
+  }, [token]);
 
   // Загрузка данных при старте
   useEffect(() => {
@@ -121,12 +142,56 @@ export function AuthProvider({ children }) {
     };
   }, [token, user]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!token || !user?.preferredCityId) {
+      setCurrentCity(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    (async () => {
+      try {
+        const city = await apiGetCityById(token, user.preferredCityId);
+        if (!cancelled && city) setCurrentCity(city);
+      } catch {
+        if (!cancelled) setCurrentCity(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user?.preferredCityId]);
+
   const login = useCallback(async (email, password) => {
     setIsLoading(true);
     try {
       await secureStorage.removeItem(SELECTED_GROUP_KEY);
       setSelectedGroupState(null);
       const response = await apiLogin(email, password);
+      const { token: newToken, user: userData } = response;
+
+      await secureStorage.setItem(TOKEN_KEY, newToken);
+      await secureStorage.setItem(USER_KEY, userData);
+
+      setToken(newToken);
+      setUser(userData);
+
+      return userData;
+    } catch (error) {
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  /** Вход учётной записи GOD (тот же JWT и SecureStore, что и у обычного пользователя). */
+  const godLogin = useCallback(async (loginStr, password) => {
+    setIsLoading(true);
+    try {
+      await secureStorage.removeItem(SELECTED_GROUP_KEY);
+      setSelectedGroupState(null);
+      const response = await apiGodModeLogin(loginStr.trim(), password);
       const { token: newToken, user: userData } = response;
 
       await secureStorage.setItem(TOKEN_KEY, newToken);
@@ -154,6 +219,20 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const refreshUnreadCount = useCallback(async () => {
+    if (!token) {
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const res = await apiGetUnreadNotificationCount(token);
+      const n = Number(res?.count);
+      setUnreadCount(Number.isFinite(n) ? n : 0);
+    } catch {
+      /* не блокируем UI */
+    }
+  }, [token]);
+
   const refreshMe = useCallback(async () => {
     if (!token) return;
     try {
@@ -166,6 +245,12 @@ export function AuthProvider({ children }) {
       console.error('Refresh user error:', error);
     }
   }, [token]);
+
+  useEffect(() => {
+    if (token && user) {
+      refreshUnreadCount();
+    }
+  }, [token, user, refreshUnreadCount]);
 
   const setSelectedGroup = useCallback(async (group) => {
     if (!user) return;
@@ -192,9 +277,14 @@ export function AuthProvider({ children }) {
       isLoading,
       isAuthenticated,
       login,
+      godLogin,
       register,
       logout,
       refreshMe,
+      refreshUnreadCount,
+      unreadCount,
+      currentCity,
+      setCurrentCity,
       setSelectedGroup,
       clearSelectedGroup,
     }),
@@ -205,9 +295,13 @@ export function AuthProvider({ children }) {
       isLoading,
       isAuthenticated,
       login,
+      godLogin,
       register,
       logout,
       refreshMe,
+      refreshUnreadCount,
+      unreadCount,
+      currentCity,
       setSelectedGroup,
       clearSelectedGroup,
     ],

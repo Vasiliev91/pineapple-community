@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -81,7 +82,7 @@ function openPanel(navigation, name) {
 export default function ProfileScreen({ navigation }) {
   useSecureScreen({ disableOnUnmount: false });
 
-  const { token, user, logout, refreshMe, clearSelectedGroup } = useAuth();
+  const { token, user, logout, refreshMe, clearSelectedGroup, unreadCount, refreshUnreadCount } = useAuth();
   const [profile, setProfile] = useState(null);
   const [bio, setBio] = useState('');
   const [interestsText, setInterestsText] = useState('');
@@ -116,6 +117,7 @@ export default function ProfileScreen({ navigation }) {
 
   useFocusEffect(
     useCallback(() => {
+      refreshUnreadCount();
       let cancel = false;
       (async () => {
         try {
@@ -127,7 +129,7 @@ export default function ProfileScreen({ navigation }) {
       return () => {
         cancel = true;
       };
-    }, [load]),
+    }, [load, refreshUnreadCount]),
   );
 
   function setCustomField(key, value) {
@@ -200,7 +202,10 @@ export default function ProfileScreen({ navigation }) {
             <SecureText style={styles.avatarLetter}>{user?.name?.[0]?.toUpperCase() || '?'}</SecureText>
           </View>
         )}
-        <SecureText style={styles.name}>{user?.name}</SecureText>
+        <SecureText style={styles.name}>
+          {user?.role === 'GOD' ? '👑 ' : ''}
+          {user?.name}
+        </SecureText>
         <SecureText style={styles.email}>{user?.email}</SecureText>
         <SecureText style={styles.role}>Роль: {user?.role}</SecureText>
       </View>
@@ -313,6 +318,37 @@ export default function ProfileScreen({ navigation }) {
         </Pressable>
       </Modal>
 
+      <TouchableOpacity style={styles.menuItem} onPress={() => openPanel(navigation, 'CommunityChats')}>
+        <Text style={styles.menuItemText}>Чаты сообщества</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.menuItem} onPress={() => openPanel(navigation, 'RulesStandalone')}>
+        <Text style={styles.menuItemText}>Правила</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.menuItem} onPress={() => openPanel(navigation, 'InviteScreen')}>
+        <Text style={styles.menuItemText}>Мои приглашения</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.menuItem} onPress={() => openPanel(navigation, 'NotificationScreen')}>
+        <Text style={styles.menuItemText}>Уведомления</Text>
+        {unreadCount > 0 ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+          </View>
+        ) : null}
+      </TouchableOpacity>
+
+      <TouchableOpacity style={styles.menuItem} onPress={() => openPanel(navigation, 'EventsScreen')}>
+        <Text style={styles.menuItemText}>Мероприятия</Text>
+      </TouchableOpacity>
+
+      {user?.role === 'SUPER_ADMIN' ? (
+        <TouchableOpacity style={styles.menuItem} onPress={() => openPanel(navigation, 'AuditLogScreen')}>
+          <Text style={styles.menuItemText}>Журнал действий</Text>
+        </TouchableOpacity>
+      ) : null}
+
       {user?.role === 'MODERATOR' || user?.role === 'SUPER_ADMIN' ? (
         <View style={styles.gap}>
           <Button title="Админ-панель" onPress={() => openPanel(navigation, 'AdminPanel')} />
@@ -322,6 +358,21 @@ export default function ProfileScreen({ navigation }) {
       {user?.role === 'SUPER_ADMIN' ? (
         <View style={styles.gap}>
           <Button title="SuperAdmin панель" onPress={() => openPanel(navigation, 'SuperAdminPanel')} />
+        </View>
+      ) : null}
+
+      {user?.role === 'GOD' ? (
+        <View style={styles.gap}>
+          <Button
+            title="Выйти из режима бога"
+            variant="secondary"
+            onPress={() => {
+              Alert.alert('Выход', 'Выйти из режима бога и вернуться на экран входа?', [
+                { text: 'Отмена', style: 'cancel' },
+                { text: 'Выйти', style: 'destructive', onPress: () => logout() },
+              ]);
+            }}
+          />
         </View>
       ) : null}
 
@@ -356,6 +407,29 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   gap: { marginTop: 16 },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  menuItemText: { fontSize: 16, color: '#0f172a', fontWeight: '600' },
+  badge: {
+    backgroundColor: '#f44336',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginLeft: 8,
+    minWidth: 22,
+    alignItems: 'center',
+  },
+  badgeText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
   headerLink: { color: '#2563eb', fontSize: 15, fontWeight: '600' },
   customFieldBlock: { marginBottom: 4 },
   customFieldLabel: { fontSize: 13, fontWeight: '600', color: '#475569', marginBottom: 6, marginTop: 8 },

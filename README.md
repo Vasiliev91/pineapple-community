@@ -35,6 +35,7 @@ cp .env.example .env
 - `API_URL` и `EXPO_PUBLIC_API_URL` — базовый URL API (удобно задать одинаковыми).  
   Для **Android-эмулятора** к хосту часто обращаются как `http://10.0.2.2:3000`, для **реального устройства** укажите IP вашего ПК в локальной сети.  
   Значение пробрасывается в приложение через `app.config.js` → `extra.apiUrl` и `EXPO_PUBLIC_API_URL`.
+- **Сборка APK/IP:** если в `frontend/.env` указано `EXPO_PUBLIC_API_URL=http://localhost:3000`, на **реальном телефоне** API будет недоступен — замените `localhost` на **LAN-IP компьютера**, где запущен backend (например `http://192.168.0.42:3000`), убедитесь, что firewall пропускает порт и сервер слушает не только `127.0.0.1`.
 - **`EXPO_PUBLIC_ENV`** — `development` или `production`. В **production** нативная сборка отключает cleartext HTTP (`usesCleartextTraffic: false`); для продакшена укажите **HTTPS** в `EXPO_PUBLIC_API_URL`.
 
 ### Продакшен: критичные переменные

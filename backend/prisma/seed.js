@@ -1,15 +1,19 @@
 /**
  * Начальное заполнение БД для локальной разработки.
- * Запуск: npx prisma db seed  (или вместе с migrate dev при настроенном prisma.seed в package.json)
  *
- * Учётные записи после сидирования:
- * - super@admin.com / Super123!
- * - moderator@community.com / Moderator123!
- * - pending@user.com / Pending123!  (статус PENDING — вход по правилам API может быть запрещён)
+ * Запуск: npx prisma db seed
+ *
+ * После выполнения (если записей ещё не было):
+ * - SUPER_ADMIN: admin@pineapple.local / SuperAdmin123!
+ * - MODERATOR:   moderator@pineapple.local / Moderator123!
+ *
+ * Регистрация через API по-прежнему создаёт только MEMBER со статусом PENDING.
  */
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+
+import { assignUniqueInviteCode } from '../src/utils/inviteCode.js';
 
 const prisma = new PrismaClient();
 
@@ -19,100 +23,96 @@ async function hash(password) {
 }
 
 async function main() {
-  const superPassword = await hash('Super123!');
+  console.log('🌱 Запуск seed…');
+
+  const superPassword = await hash('SuperAdmin123!');
   const modPassword = await hash('Moderator123!');
 
-  // 1. Супер-администратор
-  const superAdmin = await prisma.user.upsert({
-    where: { email: 'super@admin.com' },
-    update: {
-      name: 'Главный Администратор',
-      passwordHash: superPassword,
-      role: 'SUPER_ADMIN',
-      status: 'APPROVED',
-    },
-    create: {
-      email: 'super@admin.com',
-      name: 'Главный Администратор',
-      passwordHash: superPassword,
-      role: 'SUPER_ADMIN',
-      status: 'APPROVED',
-      profile: {
-        create: {
-          interests: [],
-          customFields: {},
-        },
-      },
-    },
-    include: { profile: true },
+  const existingSuper = await prisma.user.findFirst({
+    where: { role: 'SUPER_ADMIN' },
   });
 
-  // 2. Обычный модератор (одобрен)
-  const moderator = await prisma.user.upsert({
-    where: { email: 'moderator@community.com' },
-    update: {
-      role: 'MODERATOR',
-      status: 'APPROVED',
-      passwordHash: modPassword,
-    },
-    create: {
-      email: 'moderator@community.com',
-      name: 'Модератор Тестовый',
-      passwordHash: modPassword,
-      role: 'MODERATOR',
-      status: 'APPROVED',
-      profile: {
-        create: {
-          bio: 'Аккаунт модератора из seed',
-          interests: ['модерация'],
-          customFields: {},
+  if (!existingSuper) {
+    const invite = await assignUniqueInviteCode(prisma);
+    await prisma.user.create({
+      data: {
+        email: 'admin@pineapple.local',
+        name: 'Super Admin',
+        passwordHash: superPassword,
+        role: 'SUPER_ADMIN',
+        status: 'APPROVED',
+        inviteCode: invite,
+        profile: {
+          create: {
+            interests: [],
+            customFields: {},
+          },
         },
       },
-    },
+    });
+    console.log('✅ SUPER_ADMIN создан (admin@pineapple.local / SuperAdmin123!)');
+  } else {
+    console.log('ℹ️  SUPER_ADMIN уже есть в базе — пропуск создания');
+  }
+
+  const existingMod = await prisma.user.findFirst({
+    where: { role: 'MODERATOR' },
   });
 
-  // 3. Обычный пользователь в ожидании
-  const pendingHash = await hash('Pending123!');
-  await prisma.user.upsert({
-    where: { email: 'pending@user.com' },
-    update: {
-      status: 'PENDING',
-      role: 'MEMBER',
-      passwordHash: pendingHash,
-    },
-    create: {
-      email: 'pending@user.com',
-      name: 'Пользователь В Ожидании',
-      passwordHash: pendingHash,
-      role: 'MEMBER',
-      status: 'PENDING',
-      profile: {
-        create: {
-          interests: [],
-          customFields: {},
+  if (!existingMod) {
+    const invite = await assignUniqueInviteCode(prisma);
+    await prisma.user.create({
+      data: {
+        email: 'moderator@pineapple.local',
+        name: 'Test Moderator',
+        passwordHash: modPassword,
+        role: 'MODERATOR',
+        status: 'APPROVED',
+        inviteCode: invite,
+        profile: {
+          create: {
+            bio: 'Тестовый модератор из seed',
+            interests: ['модерация'],
+            customFields: {},
+          },
         },
       },
-    },
+    });
+    console.log('✅ MODERATOR создан (moderator@pineapple.local / Moderator123!)');
+  } else {
+    console.log('ℹ️  MODERATOR уже есть — пропуск создания');
+  }
+
+  /* На случай старых строк без кода — назначаем уникальный inviteCode */
+  const usersMissingCode = await prisma.user.findMany({
+    where: { inviteCode: null },
+    select: { id: true },
   });
+  for (const u of usersMissingCode) {
+    const code = await assignUniqueInviteCode(prisma);
+    await prisma.user.update({
+      where: { id: u.id },
+      data: { inviteCode: code },
+    });
+  }
 
   const defaultRules = [
     'Уважительное отношение к участникам и модераторам. Оскорбления, дискриминация и травля не допускаются.',
-    'Конфиденальность: не публикуйте и не пересылайте персональные данные других людей без их согласия.',
+    'Конфиденциальность: не публикуйте и не пересылайте персональные данные других людей без их согласия.',
     'Контент в группах и новостях должен соответствовать тематике сообщества и законодательству.',
     'Одна учётная запись на человека. Ложные данные при регистрации могут привести к отклонению заявки.',
-    'Решения модераторов по заявкам, публикациям и участию в группах окончательны; споры решаются через модерацию, а не публичные конфликты.',
+    'Решения модераторов по заявкам, публикациям и участию в группах окончательны.',
     'Нарушение правил может привести к предупреждению, исключению из группы или блокировке аккаунта.',
+    'Новые участники регистрируются только по коду приглашения одобренного участника (MEMBER / MODERATOR / SUPER_ADMIN) и после подтверждения заявки.',
   ].join('\n');
 
   const existingRule = await prisma.rule.findFirst();
   if (!existingRule) {
     await prisma.rule.create({ data: { content: defaultRules } });
+    console.log('✅ Правила сообщества добавлены');
   }
 
-  console.log('Seed OK:', {
-    superAdminId: superAdmin.id,
-    moderatorId: moderator.id,
-  });
+  console.log('🌱 Seed завершён');
 }
 
 main()

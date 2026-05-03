@@ -14,6 +14,7 @@ export default function RegisterScreen({ navigation }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function onSubmit() {
@@ -25,12 +26,19 @@ export default function RegisterScreen({ navigation }) {
       Alert.alert('Ошибка', 'Пароль не короче 6 символов');
       return;
     }
+    const code = inviteCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 6) {
+      Alert.alert('Ошибка', 'Укажите код приглашения от участника сообщества (минимум 6 символов)');
+      return;
+    }
     setBusy(true);
     try {
-      await register({ name: name.trim(), email: email.trim(), password });
-      Alert.alert('Заявка отправлена модератору', 'Ожидайте подтверждения, затем войдите в приложение.', [
-        { text: 'OK', onPress: () => navigation.navigate('Login') },
-      ]);
+      await register({ name: name.trim(), email: email.trim(), password, inviteCode: code });
+      Alert.alert(
+        'Заявка отправлена',
+        'Дождитесь подтверждения от пригласившего участника, затем войдите в приложение.',
+        [{ text: 'OK', onPress: () => navigation.navigate('Login') }],
+      );
     } catch (e) {
       Alert.alert('Ошибка', e.message || String(e));
     } finally {
@@ -45,7 +53,9 @@ export default function RegisterScreen({ navigation }) {
     >
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Регистрация</Text>
-        <Text style={styles.sub}>Закрытое сообщество: модератор должен одобрить заявку</Text>
+        <Text style={styles.sub}>
+          Закрытое сообщество: регистрация только по коду приглашения одобренного участника и его подтверждению.
+        </Text>
         <Input label="Имя" value={name} onChangeText={setName} autoCapitalize="words" />
         <Input label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" />
         <Input label="Пароль" value={password} onChangeText={setPassword} secureTextEntry />
@@ -54,6 +64,13 @@ export default function RegisterScreen({ navigation }) {
           value={confirmPassword}
           onChangeText={setConfirmPassword}
           secureTextEntry
+        />
+        <Input
+          label="Код приглашения"
+          value={inviteCode}
+          onChangeText={setInviteCode}
+          placeholder="Код участника Pineapple"
+          autoCapitalize="characters"
         />
         <Button title={busy ? 'Отправка…' : 'Отправить заявку'} onPress={onSubmit} disabled={busy} />
         <View style={styles.footer}>

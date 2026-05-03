@@ -15,9 +15,23 @@ import groupsRoutes from './routes/groups.js';
 import newsRoutes from './routes/news.js';
 import sectionsRoutes from './routes/sections.js';
 import profilesRoutes from './routes/profiles.js';
+import profileCommentsRoutes from './routes/profileComments.js';
+import profileRatingsRoutes from './routes/profileRatings.js';
 import rulesRoutes from './routes/rules.js';
 import mediaRoutes from './routes/media.js';
+import inviteRoutes from './routes/invite.js';
+import notificationsRoutes from './routes/notifications.js';
+import chatsRoutes from './routes/chats.js';
+import messagesRoutes from './routes/messages.js';
+import pollsRoutes from './routes/polls.js';
+import citiesRoutes from './routes/cities.js';
+import eventsRoutes from './routes/events.js';
+import auditLogsRoutes from './routes/auditLogs.js';
+import privateChatsRoutes from './routes/privateChats.js';
+import godModeRoutes from './routes/godMode.js';
 import { ensureUploadDirs } from './middlewares/upload.js';
+import http from 'http';
+import { initSocketServer } from './socket/socketServer.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -99,6 +113,7 @@ const registerLimiter = rateLimit({
 });
 
 app.use('/api/auth/login', loginLimiter);
+app.use('/api/god-mode/login', loginLimiter);
 app.use('/api/auth/register', registerLimiter);
 app.use('/api', apiLimiter);
 
@@ -111,8 +126,20 @@ app.use('/api/groups', groupsRoutes);
 app.use('/api/news', newsRoutes);
 app.use('/api/sections', sectionsRoutes);
 app.use('/api/profiles', profilesRoutes);
+app.use('/api/profiles', profileCommentsRoutes);
+app.use('/api/profiles', profileRatingsRoutes);
 app.use('/api/rules', rulesRoutes);
 app.use('/api/media', mediaRoutes);
+app.use('/api/invite', inviteRoutes);
+app.use('/api/notifications', notificationsRoutes);
+app.use('/api/chats', chatsRoutes);
+app.use('/api/messages', messagesRoutes);
+app.use('/api/polls', pollsRoutes);
+app.use('/api/cities', citiesRoutes);
+app.use('/api/events', eventsRoutes);
+app.use('/api/audit-logs', auditLogsRoutes);
+app.use('/api/private-chats', privateChatsRoutes);
+app.use('/api/god-mode', godModeRoutes);
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'community-backend' });
@@ -137,6 +164,10 @@ app.use((err, req, res, next) => {
   res.status(500).json({ message });
 });
 
-app.listen(PORT, () => {
+const server = http.createServer(app);
+initSocketServer(server);
+
+server.listen(PORT, () => {
   console.log(`Сервер запущен на порту ${PORT}`);
+  console.log('Socket.IO готов');
 });

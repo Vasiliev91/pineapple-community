@@ -10,6 +10,7 @@ datasource db {
 
 /// Глобальная роль в системе
 enum Role {
+  GOD
   SUPER_ADMIN
   MODERATOR
   MEMBER
@@ -43,6 +44,103 @@ enum MediaType {
   VIDEO
 }
 
+enum InviteStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
+enum NotificationType {
+  INVITE_CONFIRMATION_REQUEST
+  INVITE_CONFIRMED
+  INVITE_REJECTED
+  WELCOME
+  CHAT_INVITE
+  CHAT_MESSAGE_MENTION
+  POLL_CREATED
+  POLL_ENDED
+}
+
+enum ChatType {
+  PUBLIC
+  PRIVATE
+  PROTECTED
+}
+
+enum ChatRole {
+  OWNER
+  MODERATOR
+  MEMBER
+}
+
+enum PollType {
+  SINGLE
+  MULTIPLE
+  RANKING
+}
+
+enum EventParticipantStatus {
+  REGISTERED
+  CANCELLED
+  ATTENDED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  APPROVE
+  REJECT
+  BAN
+  UNBAN
+  ROLE_CHANGE
+  LOGIN
+  LOGOUT
+  SWITCH_CITY
+  JOIN_CHAT
+  LEAVE_CHAT
+  VOTE
+  PRIVATE_CHAT_CREATE
+  PRIVATE_CHAT_ADD_MEMBER
+  PRIVATE_CHAT_REMOVE_MEMBER
+  PRIVATE_MESSAGE_SEND
+  GOD_MODE_ENABLED
+  GOD_MODE_DISABLED
+}
+
+enum AuditEntity {
+  USER
+  GROUP
+  NEWS
+  CHAT_ROOM
+  MESSAGE
+  POLL
+  EVENT
+  CITY
+  SECTION
+  PROFILE
+  BAN
+  PRIVATE_CHAT
+  PRIVATE_MESSAGE
+}
+
+enum PrivateChatType {
+  DIRECT
+  GROUP
+}
+
+enum PrivateChatRole {
+  OWNER
+  MEMBER
+}
+
+/// Анонимная полезность комментария к анкете (👍/👎 для других не раскрывает голосующего).
+enum RatingType {
+  HELPFUL
+  UNHELPFUL
+}
+
 /// Пользователь системы
 model User {
   id           Int      @id @default(autoincrement())
@@ -54,19 +152,82 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  cityId          Int?
+  city            City?   @relation("UserCity", fields: [cityId], references: [id])
+  preferredCityId Int?
+  preferredCity   City?   @relation("PreferredCity", fields: [preferredCityId], references: [id])
+
+  isGodMode    Boolean @default(false)
+  godModeToken String? @unique
+
+  /// Уникальный код приглашения (генерируется при регистрации / одобрении).
+  inviteCode   String?  @unique
+  invitedById  Int?
+  invitedBy    User?    @relation("UserInvites", fields: [invitedById], references: [id])
+  invitedUsers User[]   @relation("UserInvites")
+
+  inviteConfirmationsAsInviter InviteConfirmation[] @relation("InviteConfirmationInviter")
+  inviteConfirmationAsInvitee  InviteConfirmation?  @relation("InviteConfirmationInvitee")
+  notifications                Notification[]
+
   profile          Profile?
   news             News[]
   groupsCreated    Group[]       @relation("GroupCreator")
   bansIssued       Ban[]         @relation("Issuer")
   bansReceived     Ban[]         @relation("Target")
   groupMemberships GroupMember[]
+  sections         Section[]
 
-  /// Обратная связь: разделы, созданные пользователем (Section.createdBy)
-  sections Section[]
+  chatRoomsCreated ChatRoom[]       @relation("ChatRoomCreator")
+  chatMemberships  ChatMember[]
+  chatMessages     Message[]
+  messageReactions MessageReaction[]
+  pollsAuthored    Poll[]
+  pollVotes        PollVote[]
+
+  citiesCreated    City[]           @relation("CityCreator")
+  eventsAuthored   Event[]
+  eventParticipants EventParticipant[]
+  auditLogs        AuditLog[]
+
+  privateChatsCreated    PrivateChat[]       @relation("PrivateChatCreator")
+  privateChatMemberships PrivateChatMember[]
+  privateMessagesAuthored PrivateMessage[]   @relation("PrivateMessageAuthor")
+
+  profileCommentsAuthored      ProfileComment[]
+  profileCommentRepliesAuthored ProfileCommentReply[]
+  profileRatingsGiven          ProfileRating[]
+  profileCommentRatingsGiven   ProfileCommentRating[]
 
   @@index([email])
   @@index([role])
   @@index([status])
+  @@index([cityId])
+  @@index([preferredCityId])
+}
+
+model City {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  slug      String   @unique
+  region    String?
+  timezone  String   @default("Europe/Moscow")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  createdBy Int
+  creator   User     @relation("CityCreator", fields: [createdBy], references: [id])
+
+  residents       User[]    @relation("UserCity")
+  preferredByUsers User[]   @relation("PreferredCity")
+  groups          Group[]
+  news            News[]
+  chatRooms       ChatRoom[]
+  events          Event[]
+  sections        Section[]
+  polls           Poll[]
+
+  @@index([slug])
+  @@index([isActive])
 }
 
 model Profile {
@@ -78,7 +239,76 @@ model Profile {
   interests    String[] @default([])
   customFields Json?
 
-  media Media[]
+  /// Средняя анонимная оценка профиля (1–5), пересчитывается при каждом голосе.
+  rating      Float @default(0)
+  ratingCount Int   @default(0)
+
+  media    Media[]
+  comments ProfileComment[]
+  ratings  ProfileRating[]
+}
+
+/// Неанонимный комментарий под анкетой участника.
+model ProfileComment {
+  id             Int       @id @default(autoincrement())
+  profileId      Int
+  profile        Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  authorId       Int
+  author         User      @relation(fields: [authorId], references: [id])
+  content        String    @db.Text
+  isEdited       Boolean   @default(false)
+  editedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  helpfulCount   Int       @default(0)
+  unhelpfulCount Int       @default(0)
+
+  replies ProfileCommentReply[]
+  ratings ProfileCommentRating[]
+
+  @@index([profileId, createdAt])
+}
+
+model ProfileCommentReply {
+  id        Int           @id @default(autoincrement())
+  commentId Int
+  comment   ProfileComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  authorId  Int
+  author    User          @relation(fields: [authorId], references: [id])
+  content   String        @db.Text
+  isEdited  Boolean       @default(false)
+  editedAt  DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([commentId, createdAt])
+}
+
+/// Один голос пользователя на профиль (анонимно для остальных).
+model ProfileRating {
+  id        Int      @id @default(autoincrement())
+  profileId Int
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  score     Int
+  createdAt DateTime @default(now())
+
+  @@unique([profileId, userId])
+  @@index([profileId])
+}
+
+/// Анонимная оценка комментария (полезно / неполезно).
+model ProfileCommentRating {
+  id        Int         @id @default(autoincrement())
+  commentId Int
+  comment   ProfileComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id])
+  type      RatingType  @default(HELPFUL)
+  createdAt DateTime    @default(now())
+
+  @@unique([commentId, userId])
 }
 
 model Group {
@@ -86,6 +316,8 @@ model Group {
   name        String   @unique
   description String?
   isActive    Boolean  @default(true)
+  cityId      Int?
+  city        City?    @relation(fields: [cityId], references: [id])
   createdBy   Int
   creator     User     @relation("GroupCreator", fields: [createdBy], references: [id])
   createdAt   DateTime @default(now())
@@ -93,16 +325,19 @@ model Group {
   members  GroupMember[]
   sections Section[]
   news     News[]
+  events   Event[]
+
+  @@index([cityId])
 }
 
 model GroupMember {
-  id         Int       @id @default(autoincrement())
-  userId     Int
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  groupId    Int
-  group      Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId     Int
+  group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
   roleInGroup GroupRole @default(MEMBER)
-  joinedAt   DateTime  @default(now())
+  joinedAt    DateTime  @default(now())
 
   @@unique([userId, groupId])
   @@index([groupId])
@@ -116,12 +351,15 @@ model News {
   author    User     @relation(fields: [authorId], references: [id])
   groupId   Int?
   group     Group?   @relation(fields: [groupId], references: [id])
+  cityId    Int?
+  city      City?    @relation(fields: [cityId], references: [id])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   media Media[]
 
   @@index([groupId])
+  @@index([cityId])
 }
 
 model Section {
@@ -132,12 +370,15 @@ model Section {
   isActive    Boolean     @default(true)
   groupId     Int?
   group       Group?      @relation(fields: [groupId], references: [id])
+  cityId      Int?
+  city        City?       @relation(fields: [cityId], references: [id])
   createdBy   Int
   creator     User        @relation(fields: [createdBy], references: [id])
   createdAt   DateTime    @default(now())
   contentJson Json?
 
   @@index([groupId])
+  @@index([cityId])
 }
 
 model Media {
@@ -159,6 +400,278 @@ model Ban {
   reason    String
   expiresAt DateTime?
   createdAt DateTime  @default(now())
+}
+
+/// Запись о регистрации по коду пригласившего (ожидает подтверждения).
+model InviteConfirmation {
+  id          Int          @id @default(autoincrement())
+  inviteCode  String
+  newUserId   Int          @unique
+  newUser     User         @relation("InviteConfirmationInvitee", fields: [newUserId], references: [id], onDelete: Cascade)
+  inviterId   Int
+  inviter     User         @relation("InviteConfirmationInviter", fields: [inviterId], references: [id])
+  status      InviteStatus @default(PENDING)
+  confirmedAt DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime     @default(now())
+
+  @@index([inviterId])
+  @@index([status])
+}
+
+model Notification {
+  id        Int              @id @default(autoincrement())
+  userId    Int
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  chatRoomId Int?
+  chatRoom   ChatRoom? @relation(fields: [chatRoomId], references: [id], onDelete: SetNull)
+  pollId     Int?
+  poll       Poll?     @relation(fields: [pollId], references: [id], onDelete: SetNull)
+  messageId  Int?
+  message    Message?  @relation("NotificationMessage", fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+/// Комната чата (тематический канал).
+model ChatRoom {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  description String?  @db.Text
+  type        ChatType @default(PUBLIC)
+  password    String?
+  cityId      Int?
+  city        City?    @relation(fields: [cityId], references: [id])
+  createdBy   Int
+  creator     User     @relation("ChatRoomCreator", fields: [createdBy], references: [id])
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members       ChatMember[]
+  messages      Message[]
+  polls         Poll[]
+  notifications Notification[]
+
+  @@index([cityId])
+}
+
+model ChatMember {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatRoomId Int
+  chatRoom   ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  role       ChatRole @default(MEMBER)
+  joinedAt   DateTime @default(now())
+
+  @@unique([userId, chatRoomId])
+  @@index([chatRoomId])
+}
+
+model Message {
+  id         Int      @id @default(autoincrement())
+  chatRoomId Int
+  chatRoom   ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  authorId   Int
+  author     User     @relation(fields: [authorId], references: [id])
+  text       String?  @db.Text
+  media      Json?
+  isPinned   Boolean  @default(false)
+  isEdited   Boolean  @default(false)
+  editedAt   DateTime?
+  replyToId  Int?
+  replyTo    Message? @relation("MessageReply", fields: [replyToId], references: [id])
+  replies    Message[] @relation("MessageReply")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  pollId     Int?
+  poll       Poll?    @relation(fields: [pollId], references: [id])
+  reactions  MessageReaction[]
+  notifications Notification[] @relation("NotificationMessage")
+
+  @@index([chatRoomId, createdAt])
+}
+
+model MessageReaction {
+  id        Int      @id @default(autoincrement())
+  messageId Int
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  reaction  String
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId, reaction])
+}
+
+model Poll {
+  id          Int       @id @default(autoincrement())
+  chatRoomId  Int
+  chatRoom    ChatRoom  @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  authorId    Int
+  author      User      @relation(fields: [authorId], references: [id])
+  question    String    @db.Text
+  type        PollType  @default(SINGLE)
+  cityId      Int?
+  city        City?     @relation(fields: [cityId], references: [id])
+  isAnonymous Boolean   @default(false)
+  allowChange Boolean   @default(true)
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  options       PollOption[]
+  votes         PollVote[]
+  messages      Message[]
+  notifications Notification[]
+
+  @@index([cityId])
+}
+
+model PollOption {
+  id         Int      @id @default(autoincrement())
+  pollId     Int
+  poll       Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  text       String   @db.VarChar(255)
+  orderIndex Int      @default(0)
+  votes      PollVote[]
+
+  @@index([pollId])
+}
+
+model PollVote {
+  id        Int        @id @default(autoincrement())
+  pollId    Int
+  poll      Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  optionId  Int
+  option    PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User       @relation(fields: [userId], references: [id])
+  rank      Int?
+  createdAt DateTime   @default(now())
+
+  @@unique([pollId, userId, optionId])
+  @@index([pollId])
+  @@index([userId])
+}
+
+model Event {
+  id              Int       @id @default(autoincrement())
+  title           String
+  description     String?   @db.Text
+  cityId          Int
+  city            City      @relation(fields: [cityId], references: [id])
+  groupId         Int?
+  group           Group?    @relation(fields: [groupId], references: [id])
+  authorId        Int
+  author          User      @relation(fields: [authorId], references: [id])
+  location        String?
+  address         String?
+  latitude        Float?
+  longitude       Float?
+  startDate       DateTime
+  endDate         DateTime
+  isOnline        Boolean   @default(false)
+  onlineLink      String?
+  maxParticipants Int?
+  imageUrl        String?
+  participants    EventParticipant[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([cityId])
+  @@index([groupId])
+  @@index([startDate])
+}
+
+model EventParticipant {
+  id           Int                    @id @default(autoincrement())
+  eventId      Int
+  event        Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId       Int
+  user         User                   @relation(fields: [userId], references: [id])
+  status       EventParticipantStatus @default(REGISTERED)
+  registeredAt DateTime               @default(now())
+
+  @@unique([eventId, userId])
+  @@index([eventId])
+}
+
+model PrivateChat {
+  id        Int             @id @default(autoincrement())
+  type      PrivateChatType @default(DIRECT)
+  name      String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  createdBy Int
+  creator   User            @relation("PrivateChatCreator", fields: [createdBy], references: [id])
+  isActive  Boolean         @default(true)
+
+  members  PrivateChatMember[]
+  messages PrivateMessage[]
+
+  @@index([isActive])
+  @@index([type])
+}
+
+model PrivateChatMember {
+  id       Int             @id @default(autoincrement())
+  chatId   Int
+  chat     PrivateChat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  userId   Int
+  user     User            @relation(fields: [userId], references: [id])
+  role     PrivateChatRole @default(MEMBER)
+  joinedAt DateTime        @default(now())
+
+  @@unique([chatId, userId])
+  @@index([chatId])
+  @@index([userId])
+}
+
+model PrivateMessage {
+  id        Int           @id @default(autoincrement())
+  chatId    Int
+  chat      PrivateChat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  authorId  Int
+  author    User          @relation("PrivateMessageAuthor", fields: [authorId], references: [id])
+  text      String?       @db.Text
+  media     Json?
+  isRead    Boolean       @default(false)
+  readAt    DateTime?
+  replyToId Int?
+  replyTo   PrivateMessage? @relation("PrivateMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   PrivateMessage[] @relation("PrivateMessageReply")
+  isEdited  Boolean       @default(false)
+  editedAt  DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([chatId, createdAt])
+}
+
+model AuditLog {
+  id        Int         @id @default(autoincrement())
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id])
+  action    AuditAction
+  entity    AuditEntity
+  entityId  Int?
+  oldValue  Json?
+  newValue  Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime    @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
 }
 
 /// Глобальные правила сообщества (одна запись в БД — первая по id).

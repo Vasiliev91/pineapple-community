@@ -1,8 +1,18 @@
 /**
- * Вход: email / password; дружелюбные сообщения для «не подтверждён» и бана.
+ * Вход: email / password; долгое нажатие на иконку Pineapple — скрытый вход в режим бога.
  */
 import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -46,6 +56,14 @@ export default function LoginScreen({ navigation }) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <Pressable
+          onLongPress={() => navigation.navigate('GodModeLogin')}
+          delayLongPress={900}
+          style={styles.logoBtn}
+          accessibilityHint="Долгое нажатие открывает служебный вход"
+        >
+          <MaterialCommunityIcons name="fruit-pineapple" size={72} color="#ca8a04" />
+        </Pressable>
         <Text style={styles.title}>Вход</Text>
         <Text style={styles.sub}>Доступ только для одобренных участников</Text>
         <Input label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" />
@@ -63,7 +81,14 @@ export default function LoginScreen({ navigation }) {
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: '#f8fafc' },
   container: { padding: 24, paddingTop: 48 },
-  title: { fontSize: 28, fontWeight: '700', color: '#0f172a', marginBottom: 8 },
+  logoBtn: { alignSelf: 'center', marginBottom: 16, padding: 8 },
+  title: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#0f172a',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
   sub: { fontSize: 15, color: '#64748b', marginBottom: 24 },
   footer: { marginTop: 24, gap: 8 },
   muted: { fontSize: 14, color: '#64748b' },

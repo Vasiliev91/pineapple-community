@@ -2,15 +2,17 @@
  * Анкеты участников: объединение GET /api/profiles/group/:id по всем группам пользователя
  * (глобального списка анкет на сервере нет — закрытое сообщество).
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
-import { Card } from '../components/Card';
+import ProfileComments from '../components/ProfileComments';
+import ProfileRatingStars from '../components/ProfileRatingStars';
 import { Button } from '../components/Button';
 import SecureText from '../components/SecureText';
 import { profileCustomFieldRows } from '../config/profileCustomFieldsSchema';
 import { useAuth } from '../context/AuthContext';
+import { useGodMode } from '../context/GodModeProvider';
 import useSecureScreen from '../hooks/useSecureScreen';
 import { loadMergedProfilesFromMyGroups } from '../services/loadMergedProfilesFromMyGroups';
 
@@ -18,6 +20,7 @@ export default function ProfilesScreen() {
   useSecureScreen({ disableOnUnmount: false });
 
   const { token, user } = useAuth();
+  const { filterUserRows } = useGodMode();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -56,6 +59,13 @@ export default function ProfilesScreen() {
     }, [load]),
   );
 
+  /** Скрываем учётки GOD от других пользователей (видны только самому себе). */
+  const visibleItems = useMemo(() => {
+    const users = items.map((p) => p.user).filter(Boolean);
+    const allowedIds = new Set(filterUserRows(users, user?.id).map((u) => u.id));
+    return items.filter((p) => p.user?.id != null && allowedIds.has(p.user.id));
+  }, [items, filterUserRows, user?.id]);
+
   async function onRefresh() {
     setRefreshing(true);
     setError(null);
@@ -88,7 +98,7 @@ export default function ProfilesScreen() {
 
   return (
     <FlatList
-      data={items}
+      data={visibleItems}
       keyExtractor={(item) => String(item.id)}
       contentContainerStyle={styles.list}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -113,6 +123,12 @@ export default function ProfilesScreen() {
                   </View>
                 ))}
               </View>
+            ) : null}
+            {item.user?.id != null ? (
+              <>
+                <ProfileRatingStars profileOwnerUserId={item.user.id} />
+                <ProfileComments profileId={item.id} />
+              </>
             ) : null}
           </Card>
         );

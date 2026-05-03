@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma.js';
 import { ensureGroupReadAccess } from '../middlewares/groupMembership.js';
 import { canModerateGroupContent } from '../middlewares/roles.js';
 import { mediaTypeFromMimetype, publicUploadUrl } from '../middlewares/upload.js';
+import { createAuditLog } from '../services/auditLogService.js';
+import { getAuditMeta } from '../utils/auditMeta.js';
 
 function parseId(param) {
   const id = Number(param);
@@ -34,14 +36,29 @@ async function canDeleteNews(req, news) {
   return false;
 }
 
+function cityScopeWhere(cid) {
+  if (cid == null) return {};
+  return { OR: [{ cityId: null }, { cityId: cid }] };
+}
+
 /**
- * GET /api/news?groupId=
+ * GET /api/news?groupId=&cityId=
  * Без groupId (или groupId=global) — только глобальные новости (groupId null).
  */
 export async function getNewsForGroup(req, res) {
   try {
     const raw = req.query.groupId;
+    const rawCity = req.query.cityId;
     let groupId = null;
+    let cityId = null;
+
+    if (rawCity !== undefined && rawCity !== '' && String(rawCity).toLowerCase() !== 'global') {
+      cityId = parseId(rawCity);
+      if (cityId == null) {
+        return res.status(400).json({ message: 'Некорректный cityId' });
+      }
+    }
+
     if (raw !== undefined && raw !== '' && String(raw).toLowerCase() !== 'global') {
       groupId = parseId(raw);
       if (groupId == null) {
@@ -49,7 +66,10 @@ export async function getNewsForGroup(req, res) {
       }
     }
 
-    const where = groupId == null ? { groupId: null } : { groupId };
+    const scope = cityScopeWhere(cityId);
+    const where =
+      groupId == null ? { groupId: null, ...scope } : { groupId, ...scope };
+
     const items = await prisma.news.findMany({
       where,
       orderBy: { createdAt: 'desc' },
@@ -103,7 +123,7 @@ export async function getNewsById(req, res) {
  */
 export async function createNews(req, res) {
   try {
-    const { title, content, groupId: bodyGroupId } = req.body;
+    const { title, content, groupId: bodyGroupId, cityId: bodyCityId } = req.body;
     if (!title || !content) {
       return res.status(400).json({ message: 'Укажите title и content' });
     }
@@ -121,12 +141,28 @@ export async function createNews(req, res) {
       return res.status(404).json({ message: 'Группа не найдена' });
     }
 
+    let newsCityId = null;
+    if (bodyCityId !== undefined && bodyCityId !== '' && bodyCityId != null) {
+      const cid = parseId(bodyCityId);
+      if (cid == null) {
+        return res.status(400).json({ message: 'Некорректный cityId' });
+      }
+      const city = await prisma.city.findFirst({ where: { id: cid, isActive: true } });
+      if (!city) {
+        return res.status(400).json({ message: 'Город не найден' });
+      }
+      newsCityId = cid;
+    } else {
+      newsCityId = group.cityId ?? null;
+    }
+
     const item = await prisma.news.create({
       data: {
         title: String(title).trim(),
         content: String(content),
         authorId: req.authUserId,
         groupId: gid,
+        cityId: newsCityId,
       },
       include: {
         author: { select: { id: true, name: true, email: true } },
@@ -134,6 +170,16 @@ export async function createNews(req, res) {
         media: true,
       },
     });
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'CREATE',
+      entity: 'NEWS',
+      entityId: item.id,
+      newValue: { title: item.title, groupId: gid, cityId: newsCityId },
+      ...getAuditMeta(req),
+    });
+
     return res.status(201).json(item);
   } catch (e) {
     console.error(e);
@@ -172,6 +218,17 @@ export async function updateNews(req, res) {
         media: true,
       },
     });
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'UPDATE',
+      entity: 'NEWS',
+      entityId: id,
+      oldValue: { title: existing.title },
+      newValue: { title: item.title },
+      ...getAuditMeta(req),
+    });
+
     return res.json(item);
   } catch (e) {
     console.error(e);
@@ -195,6 +252,16 @@ export async function deleteNews(req, res) {
     if (!(await canDeleteNews(req, existing))) {
       return res.status(403).json({ message: 'Нет прав удалить новость' });
     }
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'DELETE',
+      entity: 'NEWS',
+      entityId: id,
+      oldValue: { title: existing.title },
+      ...getAuditMeta(req),
+    });
+
     await prisma.news.delete({ where: { id } });
     return res.status(204).send();
   } catch (e) {

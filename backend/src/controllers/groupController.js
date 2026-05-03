@@ -3,10 +3,17 @@
  */
 import { prisma } from '../lib/prisma.js';
 import { canManageGroup, canModerateGroupContent } from '../middlewares/roles.js';
+import { createAuditLog } from '../services/auditLogService.js';
+import { getAuditMeta } from '../utils/auditMeta.js';
 
 function parseId(param) {
   const id = Number(param);
   return Number.isInteger(id) ? id : null;
+}
+
+function groupCityFilter(cid) {
+  if (cid == null) return {};
+  return { OR: [{ cityId: cid }, { cityId: null }] };
 }
 
 const memberUserSelect = {
@@ -24,17 +31,30 @@ const memberUserSelect = {
  */
 export async function createGroup(req, res) {
   try {
-    const { name, description } = req.body;
+    const { name, description, cityId: rawCityId } = req.body;
     if (!name || !String(name).trim()) {
       return res.status(400).json({ message: 'Укажите name' });
     }
     const creatorId = req.user.id;
+
+    let cityId = null;
+    if (rawCityId !== undefined && rawCityId !== '' && rawCityId != null) {
+      cityId = parseId(rawCityId);
+      if (cityId == null) {
+        return res.status(400).json({ message: 'Некорректный cityId' });
+      }
+      const city = await prisma.city.findFirst({ where: { id: cityId, isActive: true } });
+      if (!city) {
+        return res.status(400).json({ message: 'Город не найден' });
+      }
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const group = await tx.group.create({
         data: {
           name: String(name).trim(),
           description: description != null ? String(description).trim() || null : null,
+          cityId,
           createdBy: creatorId,
           members: {
             create: {
@@ -59,6 +79,7 @@ export async function createGroup(req, res) {
             orderIndex: s.orderIndex,
             isActive: true,
             groupId: group.id,
+            cityId,
             createdBy: creatorId,
           },
         });
@@ -75,6 +96,15 @@ export async function createGroup(req, res) {
           sections: { orderBy: { orderIndex: 'asc' } },
         },
       });
+    });
+
+    await createAuditLog({
+      userId: creatorId,
+      action: 'CREATE',
+      entity: 'GROUP',
+      entityId: result.id,
+      newValue: { name: result.name, cityId },
+      ...getAuditMeta(req),
     });
 
     return res.status(201).json(result);
@@ -97,15 +127,26 @@ export async function getAllGroups(req, res) {
     const currentUser = req.user;
     const isSuperAdmin = currentUser.role === 'SUPER_ADMIN';
 
+    const rawCity = req.query.cityId;
+    let filterCityId = null;
+    if (rawCity !== undefined && rawCity !== '' && String(rawCity).toLowerCase() !== 'global') {
+      filterCityId = parseId(rawCity);
+      if (filterCityId == null) {
+        return res.status(400).json({ message: 'Некорректный cityId' });
+      }
+    }
+
     const include = {
       creator: { select: { id: true, name: true, email: true } },
       _count: { select: { members: true, sections: true } },
     };
 
+    const cityWhere = groupCityFilter(filterCityId);
+
     let groups;
     if (isSuperAdmin) {
       groups = await prisma.group.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...cityWhere },
         orderBy: { createdAt: 'desc' },
         include,
       });
@@ -113,10 +154,15 @@ export async function getAllGroups(req, res) {
       const memberships = await prisma.groupMember.findMany({
         where: { userId: currentUser.id },
         include: {
-          group: { include },
+          group: {
+            include,
+          },
         },
       });
       groups = memberships.map((m) => m.group).filter((g) => g && g.isActive);
+      if (filterCityId != null) {
+        groups = groups.filter((g) => g.cityId === filterCityId || g.cityId == null);
+      }
       groups.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ru'));
     }
 
@@ -141,6 +187,15 @@ export async function getGroupsForMember(req, res) {
       return res.status(403).json({ message: 'Нет доступа к списку групп другого пользователя' });
     }
 
+    const rawCity = req.query.cityId;
+    let filterCityId = null;
+    if (rawCity !== undefined && rawCity !== '' && String(rawCity).toLowerCase() !== 'global') {
+      filterCityId = parseId(rawCity);
+      if (filterCityId == null) {
+        return res.status(400).json({ message: 'Некорректный cityId' });
+      }
+    }
+
     const memberships = await prisma.groupMember.findMany({
       where: { userId: requestedId },
       include: {
@@ -154,7 +209,10 @@ export async function getGroupsForMember(req, res) {
       orderBy: { joinedAt: 'asc' },
     });
 
-    const groups = memberships.map((m) => m.group).filter((g) => g && g.isActive);
+    let groups = memberships.map((m) => m.group).filter((g) => g && g.isActive);
+    if (filterCityId != null) {
+      groups = groups.filter((g) => g.cityId === filterCityId || g.cityId == null);
+    }
     return res.json(groups);
   } catch (e) {
     console.error(e);
@@ -269,6 +327,21 @@ export async function updateGroup(req, res) {
         sections: { orderBy: { orderIndex: 'asc' } },
       },
     });
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'UPDATE',
+      entity: 'GROUP',
+      entityId: id,
+      oldValue: { name: group.name, isActive: group.isActive, cityId: group.cityId },
+      newValue: {
+        name: updated.name,
+        isActive: updated.isActive,
+        cityId: updated.cityId,
+      },
+      ...getAuditMeta(req),
+    });
+
     return res.json(updated);
   } catch (e) {
     if (e.code === 'P2002') {
@@ -296,6 +369,15 @@ export async function deleteGroup(req, res) {
     if (!group) {
       return res.status(404).json({ message: 'Группа не найдена' });
     }
+
+    await createAuditLog({
+      userId: req.user.id,
+      action: 'DELETE',
+      entity: 'GROUP',
+      entityId: id,
+      oldValue: { name: group.name, cityId: group.cityId },
+      ...getAuditMeta(req),
+    });
 
     await prisma.$transaction(async (tx) => {
       await tx.section.deleteMany({ where: { groupId: id } });

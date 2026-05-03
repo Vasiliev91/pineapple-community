@@ -7,6 +7,9 @@ export async function isNotBanned(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ message: 'Не авторизован' });
   }
+  if (req.user.role === 'GOD') {
+    return next();
+  }
   try {
     const ban = await findActiveBan(req.user.id);
     if (ban) {

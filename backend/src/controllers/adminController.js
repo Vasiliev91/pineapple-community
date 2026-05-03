@@ -3,7 +3,9 @@
  * Доступ к методам обеспечивается middleware isModeratorOrAbove на маршрутах.
  */
 import { prisma } from '../lib/prisma.js';
+import { assignUniqueInviteCode } from '../utils/inviteCode.js';
 import { sanitizeUser } from '../utils/user.js';
+import { excludeGodWhere } from '../middlewares/roles.js';
 
 function parseUserId(value) {
   const id = Number(value);
@@ -17,7 +19,7 @@ function parseUserId(value) {
 export async function getPendingUsers(_req, res) {
   try {
     const users = await prisma.user.findMany({
-      where: { status: 'PENDING' },
+      where: excludeGodWhere({ status: 'PENDING' }),
       orderBy: { createdAt: 'asc' },
       include: { profile: true },
     });
@@ -33,6 +35,8 @@ export async function getPendingUsers(_req, res) {
  * Тело: { userId, action: 'approve' | 'reject' }
  * approve → APPROVED + пустая анкета (если ещё нет).
  * reject → статус REJECTED (учётная запись сохраняется для истории).
+ *
+ * Ручное одобрение: выставляем invite-код при отсутствии; если есть ожидающее InviteConfirmation — закрываем как CONFIRMED.
  */
 export async function approveUser(req, res) {
   try {
@@ -54,6 +58,10 @@ export async function approveUser(req, res) {
     }
 
     if (action === 'reject') {
+      await prisma.inviteConfirmation.updateMany({
+        where: { newUserId: id, status: 'PENDING' },
+        data: { status: 'REJECTED' },
+      });
       const updated = await prisma.user.update({
         where: { id },
         data: { status: 'REJECTED' },
@@ -63,10 +71,33 @@ export async function approveUser(req, res) {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      let inviteCode = user.inviteCode;
+      if (!inviteCode) {
+        inviteCode = await assignUniqueInviteCode(tx);
+      }
+
+      const pendingInvite = await tx.inviteConfirmation.findUnique({
+        where: { newUserId: id },
+      });
+
       await tx.user.update({
         where: { id },
-        data: { status: 'APPROVED' },
+        data: {
+          status: 'APPROVED',
+          inviteCode,
+          ...(pendingInvite && pendingInvite.status === 'PENDING'
+            ? { invitedById: pendingInvite.inviterId }
+            : {}),
+        },
       });
+
+      if (pendingInvite && pendingInvite.status === 'PENDING') {
+        await tx.inviteConfirmation.update({
+          where: { id: pendingInvite.id },
+          data: { status: 'CONFIRMED', confirmedAt: new Date() },
+        });
+      }
+
       await tx.profile.upsert({
         where: { userId: id },
         create: {
@@ -76,6 +107,7 @@ export async function approveUser(req, res) {
         },
         update: {},
       });
+
       return tx.user.findUnique({
         where: { id },
         include: { profile: true },

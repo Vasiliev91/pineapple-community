@@ -24,8 +24,12 @@ export async function verifyToken(req, res, next) {
     if (!user) {
       return res.status(401).json({ message: 'Пользователь не найден' });
     }
+    if (user.role === 'GOD' && !user.isGodMode) {
+      return res.status(401).json({ message: 'Режим бога отключён' });
+    }
     req.user = user;
     req.authUserId = user.id;
+    req.isGodMode = user.role === 'GOD';
     next();
   } catch {
     return res.status(401).json({ message: 'Неверный или просроченный токен' });
@@ -39,6 +43,9 @@ export async function verifyToken(req, res, next) {
 export function isApproved(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ message: 'Не авторизован' });
+  }
+  if (req.user.role === 'GOD') {
+    return next();
   }
   if (req.user.status !== 'APPROVED') {
     return res.status(403).json({ message: 'Доступ только для одобренных участников' });
